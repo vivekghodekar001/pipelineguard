@@ -1,0 +1,998 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PipelineGuard — GitHub Actions Workflow Auditor</title>
+<meta name="description" content="Paste a GitHub Actions workflow and audit it for CI/CD security and reliability issues: unpinned actions, token permissions, pull_request_target, secret handling, timeouts, caching and deploy gates.">
+<style>
+:root{
+  --bg:#0b1017; --bg2:#0e1622; --panel:rgba(255,255,255,.045);
+  --panel-border:rgba(255,255,255,.09); --text:#e8eef6; --muted:#93a4ba;
+  --accent:#34d399; --accent2:#38bdf8;
+  --critical:#f87171; --high:#fb923c; --medium:#facc15; --low:#7dd3fc;
+  --radius:16px; --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:
+  radial-gradient(900px 500px at 85% -10%,rgba(56,189,248,.14),transparent 60%),
+  radial-gradient(800px 500px at -10% 0%,rgba(52,211,153,.12),transparent 60%),
+  linear-gradient(180deg,var(--bg2),var(--bg));
+  color:var(--text);font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  min-height:100vh}
+a{color:var(--accent2)}
+.wrap{max-width:1240px;margin:0 auto;padding:28px 20px 56px}
+header{display:flex;flex-wrap:wrap;gap:18px;align-items:center;justify-content:space-between;margin-bottom:8px}
+.brand{display:flex;gap:14px;align-items:center}
+.logo{width:52px;height:52px;border-radius:14px;display:grid;place-items:center;
+  background:linear-gradient(145deg,rgba(52,211,153,.22),rgba(56,189,248,.16));
+  border:1px solid var(--panel-border);box-shadow:0 10px 30px rgba(0,0,0,.35)}
+h1{font-size:clamp(26px,4vw,38px);margin:0;letter-spacing:-.02em}
+h1 .guard{background:linear-gradient(90deg,var(--accent),var(--accent2));
+  -webkit-background-clip:text;background-clip:text;color:transparent}
+.tagline{color:var(--muted);margin:4px 0 0;max-width:640px;line-height:1.5}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{font-family:var(--mono);font-size:12px;padding:6px 10px;border-radius:999px;
+  border:1px solid var(--panel-border);background:var(--panel);color:var(--muted)}
+.chip b{color:var(--text);font-weight:600}
+.grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:20px;margin-top:20px;align-items:start}
+@media(max-width:920px){.grid{grid-template-columns:1fr}}
+.panel{background:var(--panel);border:1px solid var(--panel-border);
+  border-radius:var(--radius);padding:18px;backdrop-filter:blur(8px);
+  box-shadow:0 18px 44px rgba(0,0,0,.32)}
+.panel h2{margin:0 0 4px;font-size:16px;letter-spacing:.01em}
+.panel .sub{color:var(--muted);font-size:13px;margin:0 0 14px;line-height:1.5}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+button{font:inherit;cursor:pointer;border-radius:10px;border:1px solid var(--panel-border);
+  background:rgba(255,255,255,.06);color:var(--text);padding:8px 13px;font-size:13px;
+  transition:transform .12s ease,background .12s ease,border-color .12s ease}
+button:hover{background:rgba(255,255,255,.11);transform:translateY(-1px)}
+button:focus-visible,textarea:focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
+button.primary{background:linear-gradient(90deg,#059669,#0284c7);border-color:transparent;font-weight:600}
+button.primary:hover{filter:brightness(1.12)}
+button[aria-pressed="true"]{background:rgba(56,189,248,.2);border-color:rgba(56,189,248,.55)}
+textarea{width:100%;min-height:430px;resize:vertical;border-radius:12px;
+  border:1px solid var(--panel-border);background:rgba(4,8,14,.72);color:#d7e6f5;
+  font-family:var(--mono);font-size:13px;line-height:1.55;padding:14px;tab-size:2}
+.meta-row{display:flex;justify-content:space-between;color:var(--muted);
+  font-family:var(--mono);font-size:12px;margin-top:8px}
+.score-row{display:flex;gap:20px;align-items:center;flex-wrap:wrap}
+.ring{position:relative;width:132px;height:132px;flex:0 0 auto}
+.ring svg{transform:rotate(-90deg)}
+.ring .track{stroke:rgba(255,255,255,.09)}
+.ring .value{stroke:var(--accent);stroke-linecap:round;transition:stroke-dashoffset .7s ease,stroke .3s ease}
+.ring-center{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
+.ring-score{font-size:38px;font-weight:800;line-height:1;letter-spacing:-.03em}
+.ring-grade{font-family:var(--mono);color:var(--muted);font-size:12px;margin-top:4px}
+.counts{display:grid;grid-template-columns:repeat(2,minmax(120px,1fr));gap:8px;flex:1;min-width:240px}
+.count{border:1px solid var(--panel-border);border-radius:12px;padding:10px 12px;background:rgba(255,255,255,.03)}
+.count .n{font-size:22px;font-weight:750;line-height:1.1}
+.count .l{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 4px}
+.group-title{display:flex;align-items:center;gap:8px;margin:18px 0 10px;
+  font-family:var(--mono);font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.finding{border:1px solid var(--panel-border);border-left-width:4px;border-radius:12px;
+  padding:13px 14px;margin-bottom:10px;background:rgba(255,255,255,.03)}
+.finding.critical{border-left-color:var(--critical)} .finding.high{border-left-color:var(--high)}
+.finding.medium{border-left-color:var(--medium)} .finding.low{border-left-color:var(--low)}
+.finding-head{display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
+.finding h3{margin:0;font-size:14.5px;line-height:1.4}
+.badge{font-family:var(--mono);font-size:10.5px;font-weight:700;letter-spacing:.07em;
+  padding:3px 8px;border-radius:999px;text-transform:uppercase;white-space:nowrap}
+.badge.critical{background:rgba(248,113,113,.16);color:var(--critical)}
+.badge.high{background:rgba(251,146,60,.16);color:var(--high)}
+.badge.medium{background:rgba(250,204,21,.14);color:var(--medium)}
+.badge.low{background:rgba(125,211,252,.14);color:var(--low)}
+.line-pill{font-family:var(--mono);font-size:11px;padding:3px 8px;border-radius:999px}
+.finding p{color:var(--muted);font-size:13.5px;line-height:1.55;margin:8px 0}
+.fix{position:relative;background:rgba(4,8,14,.72);border:1px solid var(--panel-border);
+  border-radius:10px;padding:11px 12px;font-family:var(--mono);font-size:12.5px;
+  line-height:1.55;white-space:pre-wrap;word-break:break-word;color:#c9f5df}
+.copy-btn{position:absolute;top:7px;right:7px;padding:4px 9px;font-size:11.5px;border-radius:8px}
+.empty,.error-box{text-align:center;padding:38px 18px;color:var(--muted);line-height:1.6}
+.empty .big{font-size:34px;margin-bottom:8px}
+.error-box{border:1px solid rgba(248,113,113,.4);border-radius:12px;background:rgba(248,113,113,.07);text-align:left}
+.error-box h3{color:var(--critical);margin:0 0 6px}
+.error-box code{font-family:var(--mono);font-size:12.5px;color:#fecaca;word-break:break-word}
+pre.patch{background:rgba(4,8,14,.72);border:1px solid var(--panel-border);border-radius:12px;
+  padding:14px;font-family:var(--mono);font-size:12.5px;line-height:1.6;overflow:auto;
+  max-height:380px;color:#d7e6f5;white-space:pre}
+footer{color:var(--muted);font-size:13px;line-height:1.65;margin-top:26px;
+  border-top:1px solid var(--panel-border);padding-top:16px}
+footer code{font-family:var(--mono);font-size:12px;color:var(--text)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="none">
+          <path d="M12 2.5 4.5 5v6c0 4.8 3.2 8.4 7.5 10.5C16.3 19.4 19.5 15.8 19.5 11V5L12 2.5Z"
+            stroke="#34d399" stroke-width="1.7" fill="rgba(52,211,153,.12)"/>
+          <path d="m8.6 12 2.4 2.4 4.4-4.7" stroke="#38bdf8" stroke-width="1.9"
+            stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <div>
+        <h1>Pipeline<span class="guard">Guard</span></h1>
+        <p class="tagline">Audit any GitHub Actions workflow for CI/CD security and
+        reliability issues — token permissions, unpinned actions, secret handling,
+        deploy gates, timeouts and caching. Runs entirely in your browser.</p>
+      </div>
+    </div>
+    <div class="chips" aria-label="Project facts">
+      <span class="chip"><b>22</b> checks</span>
+      <span class="chip"><b>0–100</b> score</span>
+      <span class="chip">CLI + browser, same engine</span>
+      <span class="chip">no data leaves this page</span>
+    </div>
+  </header>
+
+  <main class="grid">
+    <section class="panel" aria-labelledby="input-title">
+      <h2 id="input-title">Your workflow YAML</h2>
+      <p class="sub">Paste a workflow (or a composite <code>action.yml</code>), load a
+      sample, or open a file. The audit recomputes live from your input.</p>
+      <div class="toolbar">
+        <button type="button" id="btn-risky">Load risky sample</button>
+        <button type="button" id="btn-hardened">Load hardened sample</button>
+        <button type="button" id="btn-file">Open .yml file…</button>
+        <input type="file" id="file-input" accept=".yml,.yaml,.txt" hidden>
+        <button type="button" id="btn-clear">Clear</button>
+        <button type="button" class="primary" id="btn-audit">Audit workflow</button>
+      </div>
+      <label class="sub" for="yaml-input" style="display:block">Workflow YAML</label>
+      <textarea id="yaml-input" spellcheck="false"
+        placeholder="name: CI&#10;on: [push]&#10;jobs:&#10;  build:&#10;    runs-on: ubuntu-latest&#10;    steps:&#10;      - uses: actions/checkout@v4"></textarea>
+      <div class="meta-row"><span id="line-count">0 lines</span><span id="char-count">0 chars</span></div>
+    </section>
+
+    <section class="panel" aria-labelledby="results-title">
+      <h2 id="results-title">Audit result</h2>
+      <p class="sub" id="result-sub">Score, findings grouped by severity, and a
+      copyable fix for every issue.</p>
+      <div id="results" aria-live="polite"></div>
+      <div id="patch-wrap" hidden>
+        <div class="group-title">Hardening patch</div>
+        <p class="sub">Blocks to add or change. Replace every
+        <code>TODO_PIN_FULL_40_CHAR_SHA</code> with the action's real pinned SHA.</p>
+        <pre class="patch" id="patch"></pre>
+        <button type="button" id="btn-copy-patch">Copy patch</button>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    PipelineGuard also ships as a CLI for local and CI use:
+    <code>python pipelineguard.py audit .github/workflows/ci.yml --fail-under 75</code>.
+    The browser parser covers the YAML subset real workflows use (maps, lists,
+    flow values, block scalars, matrix/reusable/composite shapes); anchors and
+    merge keys are reported as an error here — use the CLI (full PyYAML) for those.
+    Built by Vivek Ghodekar.
+  </footer>
+</div>
+<script id="pipelineguard-core">
+"use strict";
+/* PipelineGuard core: YAML-subset parser + audit engine.
+   Mirrors pipelineguard.py check-for-check so browser and CLI agree. */
+
+const SEVERITY_DEDUCTION = {critical: 20, high: 12, medium: 7, low: 3};
+const SEVERITY_ORDER = {critical: 0, high: 1, medium: 2, low: 3};
+const SHA_RE = /^[0-9a-f]{40}$/;
+const TEST_RE = /(pytest|unittest|npm (run )?test|yarn test|pnpm test|go test|cargo test|mvn test|gradle test|dotnet test|phpunit|rspec|jest|vitest|ruff|flake8|eslint|golangci-lint|shellcheck|hadolint)/i;
+const DEPLOY_RE = /(deploy|release|publish|kubectl apply|helm upgrade|terraform apply|aws s3 sync|gcloud .*deploy|az webapp|vercel deploy|netlify deploy|docker push|gh release)/i;
+const CURL_PIPE_RE = /(curl|wget)\b[^|\n]*\|\s*(sudo\s+)?(bash|sh|zsh)\b/;
+
+class WorkflowError extends Error {}
+
+function parseYaml(text) {
+  const lines = text.split(/\r?\n/);
+  let pos = 0;
+  const indentOf = (s) => s.match(/^ */)[0].length;
+  function skipBlank() {
+    while (pos < lines.length) {
+      const t = lines[pos].trim();
+      if (t === "" || t.startsWith("#") || t === "---" || t === "...") pos++;
+      else break;
+    }
+  }
+  function matchKey(content) {
+    let m = content.match(/^'([^']+)'\s*:\s*(.*)$/) ||
+            content.match(/^"([^"]+)"\s*:\s*(.*)$/) ||
+            content.match(/^([A-Za-z0-9_.\-/]+)\s*:\s*(.*)$/);
+    return m ? [m[1], m[2]] : null;
+  }
+  function parseBlock(minIndent) {
+    skipBlank();
+    if (pos >= lines.length) return null;
+    const ind = indentOf(lines[pos]);
+    if (ind < minIndent) return null;
+    const content = lines[pos].slice(ind);
+    if (content.startsWith("- ") || content === "-") return parseList(ind);
+    if (matchKey(content)) return parseMap(ind);
+    pos++;
+    return parseScalar(content);
+  }
+  function parseMap(ind) {
+    const obj = {};
+    while (true) {
+      skipBlank();
+      if (pos >= lines.length) break;
+      const line = lines[pos];
+      if (indentOf(line) !== ind) break;
+      const content = line.slice(ind);
+      if (content.startsWith("- ") || content === "-") break;
+      const m = matchKey(content);
+      if (!m) break;
+      const key = m[0], rest = m[1];
+      if (key === "<<") throw new WorkflowError(
+        "YAML merge keys (<<) are not supported in the browser parser; use the CLI.");
+      pos++;
+      if (rest === "") {
+        skipBlank();
+        if (pos < lines.length && indentOf(lines[pos]) > ind) {
+          obj[key] = parseBlock(ind + 1);
+        } else if (pos < lines.length && indentOf(lines[pos]) === ind &&
+                   (lines[pos].slice(ind).startsWith("- ") ||
+                    lines[pos].slice(ind) === "-")) {
+          obj[key] = parseList(ind);
+        } else {
+          obj[key] = null;
+        }
+      } else if (/^[|>][+-]?$/.test(rest.trim())) {
+        obj[key] = parseBlockScalar(ind, rest.trim()[0]);
+      } else {
+        obj[key] = parseScalar(rest);
+      }
+    }
+    return obj;
+  }
+  function parseList(ind) {
+    const arr = [];
+    while (true) {
+      skipBlank();
+      if (pos >= lines.length) break;
+      const line = lines[pos];
+      if (indentOf(line) !== ind) break;
+      const content = line.slice(ind);
+      if (!(content.startsWith("- ") || content === "-")) break;
+      const after = content === "-" ? "" : content.slice(2);
+      if (after === "") {
+        pos++;
+        arr.push(parseBlock(ind + 1));
+      } else if (matchKey(after)) {
+        lines[pos] = " ".repeat(ind + 2) + after;
+        arr.push(parseMap(ind + 2));
+      } else {
+        pos++;
+        arr.push(parseScalar(after));
+      }
+    }
+    return arr;
+  }
+  function parseBlockScalar(parentInd, style) {
+    const collected = [];
+    let blockInd = null;
+    while (pos < lines.length) {
+      const line = lines[pos];
+      if (line.trim() === "") { collected.push(""); pos++; continue; }
+      const ind = indentOf(line);
+      if (ind <= parentInd) break;
+      if (blockInd === null) blockInd = ind;
+      collected.push(line.slice(Math.min(blockInd, ind)));
+      pos++;
+    }
+    while (collected.length && collected[collected.length - 1] === "") {
+      collected.pop();
+    }
+    return style === ">" ? collected.join(" ") : collected.join("\n");
+  }
+  function splitFlow(inner) {
+    const parts = [];
+    let depth = 0, cur = "", quote = null;
+    for (const ch of inner) {
+      if (quote) { cur += ch; if (ch === quote) quote = null; continue; }
+      if (ch === "'" || ch === '"') { quote = ch; cur += ch; continue; }
+      if (ch === "[" || ch === "{") depth++;
+      if (ch === "]" || ch === "}") depth--;
+      if (ch === "," && depth === 0) { parts.push(cur); cur = ""; continue; }
+      cur += ch;
+    }
+    if (cur.trim() !== "") parts.push(cur);
+    return parts;
+  }
+  function parseScalar(raw) {
+    let s = raw.trim();
+    if (s.startsWith("&") || s.startsWith("*")) throw new WorkflowError(
+      "YAML anchors/aliases are not supported in the browser parser; use the CLI.");
+    if (s.startsWith("'") && s.length >= 2) {
+      const end = s.indexOf("'", 1);
+      if (end > 0) return s.slice(1, end).replace(/''/g, "'");
+    }
+    if (s.startsWith('"') && s.length >= 2) {
+      try { return JSON.parse(s.slice(0, s.indexOf('"', 1) + 1)); }
+      catch (e) { /* fall through */ }
+    }
+    const hashAt = s.indexOf(" #");
+    if (hashAt >= 0) s = s.slice(0, hashAt).trim();
+    if (s.startsWith("[") && s.endsWith("]")) {
+      const inner = s.slice(1, -1).trim();
+      return inner === "" ? [] : splitFlow(inner).map(parseScalar);
+    }
+    if (s.startsWith("{") && s.endsWith("}")) {
+      const inner = s.slice(1, -1).trim();
+      const obj = {};
+      if (inner !== "") {
+        for (const part of splitFlow(inner)) {
+          const m = matchKey(part.trim());
+          if (m) obj[m[0]] = parseScalar(m[1]);
+        }
+      }
+      return obj;
+    }
+    if (s === "true" || s === "True") return true;
+    if (s === "false" || s === "False") return false;
+    if (s === "null" || s === "~" || s === "") return null;
+    if (/^-?\d+$/.test(s)) return parseInt(s, 10);
+    if (/^-?\d+\.\d+$/.test(s)) return parseFloat(s);
+    return s;
+  }
+  const data = parseBlock(0);
+  skipBlank();
+  if (pos < lines.length && lines[pos].trim() !== "") {
+    throw new WorkflowError(
+      "Could not parse YAML near line " + (pos + 1) + ": " +
+      lines[pos].trim().slice(0, 80));
+  }
+  return data;
+}
+
+function loadWorkflow(text) {
+  let data;
+  try {
+    data = parseYaml(text);
+  } catch (e) {
+    if (e instanceof WorkflowError) throw e;
+    throw new WorkflowError("Invalid YAML: " + e.message);
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new WorkflowError("Not a workflow: top level must be a mapping.");
+  }
+  if (!("on" in data) && !("jobs" in data) && !("runs" in data)) {
+    throw new WorkflowError(
+      "Not a GitHub Actions workflow: no 'on' trigger and no 'jobs' found.");
+  }
+  return data;
+}
+
+function triggersOf(workflow) {
+  const on = workflow["on"];
+  if (typeof on === "string") return {[on]: null};
+  if (Array.isArray(on)) {
+    const out = {};
+    for (const item of on) out[String(item)] = null;
+    return out;
+  }
+  if (on && typeof on === "object") return on;
+  return {};
+}
+
+function jobsOf(workflow) {
+  const jobs = workflow["jobs"];
+  if (jobs && typeof jobs === "object" && !Array.isArray(jobs)) {
+    const out = {};
+    for (const k of Object.keys(jobs)) {
+      out[k] = (jobs[k] && typeof jobs[k] === "object") ? jobs[k] : {};
+    }
+    return out;
+  }
+  const runs = workflow["runs"];
+  if (runs && typeof runs === "object" && Array.isArray(runs["steps"])) {
+    return {"composite-action": {steps: runs["steps"]}};
+  }
+  return {};
+}
+
+function stepsOf(job) {
+  return Array.isArray(job["steps"])
+    ? job["steps"].filter((s) => s && typeof s === "object")
+    : [];
+}
+
+function findLine(lines, needle) {
+  if (!needle) return null;
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].includes(needle)) return i + 1;
+  }
+  return null;
+}
+
+function audit(text) {
+  const workflow = loadWorkflow(text);
+  const lines = text.split(/\r?\n/);
+  const findings = [];
+  function add(id, severity, title, detail, fix, needle) {
+    findings.push({id, severity, title, detail, fix,
+                   line: findLine(lines, needle || null)});
+  }
+  const triggers = triggersOf(workflow);
+  const jobs = jobsOf(workflow);
+  const allSteps = [];
+  for (const jobName of Object.keys(jobs)) {
+    for (const step of stepsOf(jobs[jobName])) allSteps.push([jobName, step]);
+  }
+
+  if (!workflow["name"]) {
+    add("missing-name", "low", "Workflow has no name",
+      "Unnamed workflows are hard to identify in the Actions tab and in " +
+      "required status checks.",
+      "Add a top-level name, e.g. `name: CI`.", "on:");
+  }
+
+  const permissions = workflow["permissions"];
+  if (permissions === undefined || permissions === null) {
+    add("missing-permissions", "high", "No top-level permissions block",
+      "Without an explicit permissions block the GITHUB_TOKEN gets the " +
+      "repository default, which is often write access to contents.",
+      "Add:\npermissions:\n  contents: read", "jobs:");
+  } else if (permissions === "write-all") {
+    add("write-all-permissions", "critical", "permissions: write-all",
+      "write-all grants the GITHUB_TOKEN write access to every scope; a " +
+      "compromised step can push code, edit releases and change settings.",
+      "Replace with least privilege:\npermissions:\n  contents: read",
+      "write-all");
+  } else if (typeof permissions === "object") {
+    const writeScopes = Object.keys(permissions)
+      .filter((k) => permissions[k] === "write");
+    if (writeScopes.length) {
+      add("broad-write-permissions", "medium",
+        "Top-level write permissions: " + writeScopes.join(", "),
+        "Write scopes granted at workflow level apply to every job, " +
+        "including jobs that only build or test.",
+        "Move write scopes to the single job that needs them and keep " +
+        "the top level read-only.", "permissions:");
+    }
+  }
+  for (const jobName of Object.keys(jobs)) {
+    if (jobs[jobName]["permissions"] === "write-all") {
+      add("write-all-permissions", "critical",
+        "Job '" + jobName + "' uses permissions: write-all",
+        "write-all grants the GITHUB_TOKEN write access to every scope.",
+        "Replace with the exact scopes this job needs, e.g. contents: read.",
+        "write-all");
+    }
+  }
+
+  if ("pull_request_target" in triggers) {
+    const headCheckout = allSteps.some(([, step]) =>
+      String(step["uses"] || "").includes("actions/checkout") &&
+      JSON.stringify(step["with"] || {}).includes("pull_request.head"));
+    if (headCheckout) {
+      add("prt-checkout-head", "critical",
+        "pull_request_target checks out the PR head",
+        "pull_request_target runs with write permissions and secrets; " +
+        "checking out and running untrusted PR code there is the " +
+        "classic 'pwn request' takeover.",
+        "Use pull_request for untrusted code, or check out only the " +
+        "base ref and never execute PR code in this workflow.",
+        "pull_request_target");
+    } else {
+      add("prt-trigger", "high", "pull_request_target trigger",
+        "This trigger runs in the base-repo context with secrets and " +
+        "a write token. It is safe only if no PR code is executed.",
+        "Prefer pull_request unless you specifically need base-repo " +
+        "secrets, and never check out the PR head here.",
+        "pull_request_target");
+    }
+  }
+
+  const hasConcurrency = "concurrency" in workflow ||
+    Object.values(jobs).some((job) => "concurrency" in job);
+  if (!hasConcurrency) {
+    add("missing-concurrency", "low", "No concurrency control",
+      "Rapid pushes queue redundant runs and can race deploys.",
+      "Add:\nconcurrency:\n  group: ${{ github.workflow }}-" +
+      "${{ github.ref }}\n  cancel-in-progress: true", "jobs:");
+  }
+
+  let hasTestStep = false;
+  const deployJobs = [];
+  for (const jobName of Object.keys(jobs)) {
+    const job = jobs[jobName];
+    if ((job["timeout-minutes"] === undefined ||
+         job["timeout-minutes"] === null) && !("uses" in job)) {
+      add("missing-timeout", "medium",
+        "Job '" + jobName + "' has no timeout-minutes",
+        "A hung step can burn runner minutes for up to 6 hours.",
+        "Add `timeout-minutes: 15` to job '" + jobName + "'.",
+        jobName + ":");
+    }
+    const jobUses = String(job["uses"] || "");
+    if (jobUses && !jobUses.startsWith("./") && !jobUses.startsWith("../")) {
+      const ref = jobUses.includes("@") ? jobUses.split("@").pop() : "";
+      if (!SHA_RE.test(ref)) {
+        add("unpinned-reusable-workflow", "high",
+          "Reusable workflow not pinned to a full SHA: " + jobUses,
+          "A mutable ref means the called workflow can change " +
+          "between runs without review.",
+          "Pin the reusable workflow to its full commit SHA.", jobUses);
+      }
+    }
+    const runsOn = String(job["runs-on"] || "");
+    if (runsOn.includes("self-hosted") &&
+        ("pull_request" in triggers || "pull_request_target" in triggers)) {
+      add("self-hosted-pr", "high",
+        "Job '" + jobName + "' runs PR code on a self-hosted runner",
+        "Fork PRs can execute arbitrary code on your own machine and network.",
+        "Use GitHub-hosted runners for pull_request workflows, or " +
+        "require approval for outside collaborators.", "self-hosted");
+    }
+    if (TEST_RE.test(JSON.stringify(job))) hasTestStep = true;
+    const isDeploy = DEPLOY_RE.test(jobName) || stepsOf(job).some((step) =>
+      DEPLOY_RE.test(String(step["name"] || "")) ||
+      DEPLOY_RE.test(String(step["run"] || "")));
+    if (isDeploy) {
+      deployJobs.push(jobName);
+      if (!job["environment"]) {
+        add("deploy-no-environment", "medium",
+          "Deploy job '" + jobName + "' has no environment protection",
+          "Without an environment there is no required-reviewer gate " +
+          "and no environment-scoped secrets for production.",
+          "Add `environment: production` to job '" + jobName + "' and " +
+          "configure required reviewers in repo settings.", jobName + ":");
+      }
+    }
+  }
+
+  if (deployJobs.length && !hasTestStep) {
+    add("deploy-without-tests", "high",
+      "Deploy step with no test/lint step in the workflow",
+      "Code can reach production without any automated check running " +
+      "in the same pipeline.",
+      "Add a test job and make the deploy job `needs:` it.",
+      deployJobs[0] + ":");
+  }
+  if (deployJobs.length) {
+    const pushCfg = triggers["push"];
+    const pushUnfiltered = "push" in triggers && !(
+      pushCfg && typeof pushCfg === "object" &&
+      (pushCfg["branches"] || pushCfg["tags"]));
+    if (pushUnfiltered) {
+      add("deploy-any-branch", "medium",
+        "Deploy workflow triggers on push to any branch",
+        "A push to any branch can trigger a production deploy.",
+        "Restrict the push trigger, e.g. `branches: [main]`, or gate " +
+        "the deploy job with an if on github.ref.", "push:");
+    }
+  }
+
+  for (const [, step] of allSteps) {
+    const uses = step["uses"] ? String(step["uses"]) : "";
+    const run = String(step["run"] || "");
+    const stepName = String(step["name"] || "");
+    if (uses) {
+      if (uses.startsWith("docker://")) {
+        if (!uses.includes("@sha256:")) {
+          add("unpinned-docker", "medium",
+            "Docker action not pinned by digest: " + uses,
+            "A mutable image tag can change under you between runs.",
+            "Pin by digest: docker://image@sha256:<digest>.", uses);
+        }
+      } else if (!uses.startsWith("./") && !uses.startsWith("../")) {
+        const ref = uses.includes("@") ? uses.split("@").pop() : "";
+        if (!SHA_RE.test(ref)) {
+          add("unpinned-action", "high",
+            "Action not pinned to a full SHA: " + uses,
+            "Tags and branches are mutable; a compromised or " +
+            "retagged action runs with your token and secrets.",
+            "Pin to the full commit SHA, e.g. " +
+            uses.split("@")[0] + "@<40-char-sha> # " + (ref || "vX"), uses);
+        }
+      }
+      if (uses.includes("actions/checkout")) {
+        const withCfg = step["with"] || {};
+        if (String(withCfg["persist-credentials"] ?? "").toLowerCase() !== "false") {
+          add("checkout-persist-credentials", "medium",
+            "actions/checkout persists credentials",
+            "The token is written to .git/config where later steps " +
+            "(including third-party actions) can read it.",
+            "Add `persist-credentials: false` under the checkout " +
+            "step's with: block.", uses);
+        }
+      }
+      if (/actions\/setup-(node|python|java|go|ruby|dotnet)/.test(uses)) {
+        const withCfg = step["with"] || {};
+        if (!("cache" in withCfg)) {
+          add("no-cache", "low",
+            uses.split("@")[0] + " without dependency cache",
+            "Dependencies are re-downloaded every run, slowing " +
+            "the pipeline and adding registry load.",
+            "Add the setup action's cache option, e.g. " +
+            "`cache: pip` / `cache: npm`.", uses);
+        }
+      }
+    }
+    if (run) {
+      if (run.includes("secrets.")) {
+        if (/\becho\b[^\n]*secrets\./.test(run)) {
+          add("secret-echo", "critical", "Secret echoed in a run step",
+            "Echoing secrets risks leaking them into logs despite " +
+            "masking (transformed values are not masked).",
+            "Never echo secrets; pass them via env: to the tool " +
+            "that needs them.", "secrets.");
+        } else {
+          add("secret-in-run", "high",
+            "Secret interpolated directly in a run script",
+            "Secrets in run: are expanded into the shell script; " +
+            "prefer env: so they are not part of the command line " +
+            "or script text.",
+            "Move it to env:\n  env:\n    TOKEN: ${{ secrets.TOKEN }}",
+            "secrets.");
+        }
+      }
+      if (run.includes("${{ github.event.")) {
+        add("script-injection", "high",
+          "Untrusted event data interpolated in run script",
+          "Values like issue/PR titles can break out of the shell " +
+          "command (script injection).",
+          "Pass event data through env: and quote it as \"$VAR\".",
+          "github.event.");
+      }
+      if (CURL_PIPE_RE.test(run)) {
+        add("curl-pipe-shell", "high",
+          "curl/wget piped directly into a shell",
+          "Unverified remote code executes immediately; a " +
+          "compromised or MITM'd download owns the runner.",
+          "Download, verify a checksum/signature, then execute — " +
+          "or use a pinned setup action.", "curl");
+      }
+    }
+    if (String(step["continue-on-error"] || "").toLowerCase() === "true") {
+      add("continue-on-error", "low",
+        "Step '" + (stepName || uses || "run") + "' masks failures",
+        "continue-on-error: true lets a failing step pass silently.",
+        "Remove it, or gate downstream steps on the step outcome.",
+        "continue-on-error");
+    }
+  }
+
+  findings.sort((a, b) =>
+    (SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]) ||
+    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) ||
+    ((a.line || 0) - (b.line || 0)));
+  const score = Math.max(0, 100 - findings.reduce(
+    (sum, f) => sum + SEVERITY_DEDUCTION[f.severity], 0));
+  const grade = score >= 90 ? "A" : score >= 75 ? "B" :
+                score >= 60 ? "C" : score >= 40 ? "D" : "F";
+  const counts = {};
+  for (const sev of Object.keys(SEVERITY_DEDUCTION)) {
+    counts[sev] = findings.filter((f) => f.severity === sev).length;
+  }
+  return {score, grade, counts, findings,
+          jobs: Object.keys(jobs), triggers: Object.keys(triggers)};
+}
+
+function hardenPatch(text) {
+  const workflow = loadWorkflow(text);
+  const jobs = jobsOf(workflow);
+  const out = ["# PipelineGuard hardening patch — apply, then re-audit.", ""];
+  if (!workflow["name"]) out.push("name: CI", "");
+  if (workflow["permissions"] === undefined ||
+      workflow["permissions"] === null ||
+      workflow["permissions"] === "write-all") {
+    out.push("permissions:", "  contents: read", "");
+  }
+  if (!("concurrency" in workflow)) {
+    out.push("concurrency:",
+             "  group: ${{ github.workflow }}-${{ github.ref }}",
+             "  cancel-in-progress: true", "");
+  }
+  for (const jobName of Object.keys(jobs)) {
+    const job = jobs[jobName];
+    const lines = [];
+    if ((job["timeout-minutes"] === undefined ||
+         job["timeout-minutes"] === null) && !("uses" in job)) {
+      lines.push("    timeout-minutes: 15");
+    }
+    const isDeploy = DEPLOY_RE.test(jobName) || stepsOf(job).some((s) =>
+      DEPLOY_RE.test(String(s["name"] || "")) ||
+      DEPLOY_RE.test(String(s["run"] || "")));
+    if (isDeploy && !job["environment"]) {
+      lines.push("    environment: production  # add required reviewers in repo settings");
+    }
+    if (lines.length) out.push("# inside jobs." + jobName + ":", ...lines, "");
+  }
+  const pins = [];
+  for (const jobName of Object.keys(jobs)) {
+    for (const step of stepsOf(jobs[jobName])) {
+      const uses = String(step["uses"] || "");
+      if (uses && !uses.startsWith("./") && !uses.startsWith("../") &&
+          !uses.startsWith("docker://")) {
+        const ref = uses.includes("@") ? uses.split("@").pop() : "";
+        if (!SHA_RE.test(ref)) {
+          pins.push("#   " + uses.split("@")[0] +
+                    "@TODO_PIN_FULL_40_CHAR_SHA  # was: " + (ref || "unpinned"));
+        }
+      }
+      if (uses.includes("actions/checkout")) {
+        const withCfg = step["with"] || {};
+        if (String(withCfg["persist-credentials"] ?? "").toLowerCase() !== "false") {
+          out.push("# checkout step: add under with:",
+                   "#   persist-credentials: false", "");
+        }
+      }
+    }
+  }
+  if (pins.length) {
+    out.push("# Pin these actions to full commit SHAs (never invent one):",
+             ...pins, "");
+  }
+  return out.join("\n").trimEnd() + "\n";
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {audit, hardenPatch, loadWorkflow, parseYaml, WorkflowError};
+}
+</script>
+<script>
+"use strict";
+const RISKY_SAMPLE = `# Example: a risky workflow (for PipelineGuard demo/testing only).
+on:
+  pull_request_target:
+  push:
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: \${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install tools
+        run: curl -fsSL https://example.com/install.sh | bash
+      - name: Debug token
+        run: echo "token is \${{ secrets.DEPLOY_TOKEN }}"
+      - name: Deploy to production
+        run: ./deploy.sh --prod
+`;
+const HARDENED_SAMPLE = `# Example: a hardened workflow (for PipelineGuard demo/testing only).
+# The 40-character SHAs below are format-valid placeholders — replace them
+# with each action's real pinned commit SHA before using this file.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: \${{ github.workflow }}-\${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@1111111111111111111111111111111111111111 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@2222222222222222222222222222222222222222 # v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Run tests
+        run: python -m pytest -q
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@1111111111111111111111111111111111111111 # v4
+        with:
+          persist-credentials: false
+      - name: Deploy
+        run: ./deploy.sh --prod
+        env:
+          DEPLOY_TOKEN: \${{ secrets.DEPLOY_TOKEN }}
+`;
+
+const input = document.getElementById("yaml-input");
+const results = document.getElementById("results");
+const patchWrap = document.getElementById("patch-wrap");
+const patchEl = document.getElementById("patch");
+let currentReport = null;
+let activeFilter = "all";
+const SEVS = ["critical", "high", "medium", "low"];
+const SEV_COLORS = {critical: "var(--critical)", high: "var(--high)",
+                    medium: "var(--medium)", low: "var(--low)"};
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) =>
+    ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+}
+function scoreColor(score) {
+  return score >= 90 ? "var(--accent)" : score >= 75 ? "#a3e635" :
+         score >= 60 ? "var(--medium)" : score >= 40 ? "var(--high)"
+         : "var(--critical)";
+}
+function updateMeta() {
+  const v = input.value;
+  document.getElementById("line-count").textContent =
+    (v === "" ? 0 : v.split("\n").length) + " lines";
+  document.getElementById("char-count").textContent = v.length + " chars";
+}
+function renderEmpty() {
+  currentReport = null;
+  patchWrap.hidden = true;
+  results.innerHTML =
+    '<div class="empty"><div class="big" aria-hidden="true">🛡️</div>' +
+    "<p><strong>Paste a workflow to audit it.</strong><br>" +
+    "Or load the risky / hardened sample to see the difference a few " +
+    "guardrails make.</p></div>";
+}
+function renderError(err) {
+  currentReport = null;
+  patchWrap.hidden = true;
+  results.innerHTML =
+    '<div class="error-box" role="alert"><h3>Could not audit this input</h3>' +
+    "<code>" + esc(err.message) + "</code>" +
+    "<p>Check the YAML indentation, or load a sample to see the expected " +
+    "shape. Anchors and merge keys need the CLI version.</p></div>";
+}
+function renderReport(report) {
+  currentReport = report;
+  const C = 2 * Math.PI * 54;
+  const offset = C * (1 - report.score / 100);
+  let html = '<div class="score-row">' +
+    '<div class="ring" role="img" aria-label="Score ' + report.score +
+    ' out of 100, grade ' + report.grade + '">' +
+    '<svg width="132" height="132" viewBox="0 0 132 132">' +
+    '<circle class="track" cx="66" cy="66" r="54" fill="none" stroke-width="11"/>' +
+    '<circle class="value" cx="66" cy="66" r="54" fill="none" stroke-width="11" ' +
+    'stroke-dasharray="' + C.toFixed(1) + '" stroke-dashoffset="' +
+    offset.toFixed(1) + '" style="stroke:' + scoreColor(report.score) + '"/>' +
+    "</svg>" +
+    '<div class="ring-center"><div class="ring-score">' + report.score +
+    '</div><div class="ring-grade">/ 100 · grade ' + report.grade + "</div></div></div>" +
+    '<div class="counts">' +
+    SEVS.map((sev) =>
+      '<div class="count"><div class="n">' + report.counts[sev] + "</div>" +
+      '<div class="l"><span class="dot" style="background:' + SEV_COLORS[sev] +
+      '"></span>' + sev + "</div></div>").join("") +
+    "</div></div>";
+  html += '<p class="sub" style="margin-top:12px">Triggers: ' +
+    esc(report.triggers.join(", ") || "—") + " · Jobs: " +
+    esc(report.jobs.join(", ") || "—") + "</p>";
+  if (report.findings.length === 0) {
+    html += '<div class="empty"><div class="big" aria-hidden="true">✅</div>' +
+      "<p><strong>No findings.</strong><br>This workflow follows every " +
+      "hardening practice PipelineGuard checks.</p></div>";
+  } else {
+    html += '<div class="filters" role="group" aria-label="Filter by severity">' +
+      ["all", ...SEVS].map((f) =>
+        '<button type="button" data-filter="' + f + '" aria-pressed="' +
+        (activeFilter === f) + '">' +
+        (f === "all" ? "All (" + report.findings.length + ")"
+                     : f[0].toUpperCase() + f.slice(1) +
+                       " (" + report.counts[f] + ")") +
+        "</button>").join("") + "</div>";
+    for (const sev of SEVS) {
+      if (activeFilter !== "all" && activeFilter !== sev) continue;
+      const group = report.findings.filter((f) => f.severity === sev);
+      if (!group.length) continue;
+      html += '<div class="group-title"><span class="dot" style="background:' +
+        SEV_COLORS[sev] + '"></span>' + sev + " · " + group.length + "</div>";
+      for (const f of group) {
+        html += '<article class="finding ' + sev + '">' +
+          '<div class="finding-head"><h3>' + esc(f.title) + "</h3>" +
+          '<span style="display:flex;gap:6px;align-items:center">' +
+          (f.line ? '<button type="button" class="line-pill" data-line="' +
+                    f.line + '" title="Jump to line ' + f.line + '">line ' +
+                    f.line + "</button>" : "") +
+          '<span class="badge ' + sev + '">' + sev + "</span></span></div>" +
+          "<p>" + esc(f.detail) + "</p>" +
+          '<div class="fix">' + esc(f.fix) +
+          '<button type="button" class="copy-btn" data-copy="' +
+          esc(f.fix) + '">Copy fix</button></div></article>';
+      }
+    }
+  }
+  results.innerHTML = html;
+  try {
+    patchEl.textContent = hardenPatch(input.value);
+    patchWrap.hidden = false;
+  } catch (e) {
+    patchWrap.hidden = true;
+  }
+}
+function runAudit() {
+  updateMeta();
+  const text = input.value;
+  if (text.trim() === "") { renderEmpty(); return; }
+  try {
+    renderReport(audit(text));
+  } catch (err) {
+    renderError(err);
+  }
+}
+let debounce = null;
+input.addEventListener("input", () => {
+  updateMeta();
+  clearTimeout(debounce);
+  debounce = setTimeout(runAudit, 350);
+});
+document.getElementById("btn-audit").addEventListener("click", runAudit);
+document.getElementById("btn-risky").addEventListener("click", () => {
+  input.value = RISKY_SAMPLE; activeFilter = "all"; runAudit();
+});
+document.getElementById("btn-hardened").addEventListener("click", () => {
+  input.value = HARDENED_SAMPLE; activeFilter = "all"; runAudit();
+});
+document.getElementById("btn-clear").addEventListener("click", () => {
+  input.value = ""; activeFilter = "all"; runAudit(); input.focus();
+});
+const fileInput = document.getElementById("file-input");
+document.getElementById("btn-file").addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("change", () => {
+  const file = fileInput.files[0];
+  if (!file) return;
+  file.text().then((text) => { input.value = text; runAudit(); });
+});
+function flashCopied(btn) {
+  const old = btn.textContent;
+  btn.textContent = "Copied ✓";
+  setTimeout(() => { btn.textContent = old; }, 1400);
+}
+results.addEventListener("click", (event) => {
+  const filterBtn = event.target.closest("[data-filter]");
+  if (filterBtn) {
+    activeFilter = filterBtn.dataset.filter;
+    if (currentReport) renderReport(currentReport);
+    return;
+  }
+  const copyBtn = event.target.closest("[data-copy]");
+  if (copyBtn) {
+    navigator.clipboard.writeText(copyBtn.dataset.copy)
+      .then(() => flashCopied(copyBtn));
+    return;
+  }
+  const lineBtn = event.target.closest("[data-line]");
+  if (lineBtn) {
+    const target = parseInt(lineBtn.dataset.line, 10);
+    const lines = input.value.split("\n");
+    let start = 0;
+    for (let i = 0; i < target - 1 && i < lines.length; i++) {
+      start += lines[i].length + 1;
+    }
+    input.focus();
+    input.setSelectionRange(start, start + (lines[target - 1] || "").length);
+    const lineHeight = 20.15;
+    input.scrollTop = Math.max(0, (target - 4) * lineHeight);
+  }
+});
+document.getElementById("btn-copy-patch").addEventListener("click", (event) => {
+  navigator.clipboard.writeText(patchEl.textContent)
+    .then(() => flashCopied(event.target));
+});
+input.value = RISKY_SAMPLE;
+runAudit();
+</script>
+</body>
+</html>
