@@ -2,8 +2,8 @@
 
 **Audit and harden GitHub Actions workflows — from the browser or the CLI.**
 
-- Live demo: https://pipelineguard.vercel.app *(pending publish/deploy)*
-- Code: https://github.com/vivekghodekar001/pipelineguard *(pending publish)*
+- Live demo: https://pipelineguard-kappa.vercel.app
+- Code: https://github.com/vivekghodekar001/pipelineguard
 
 Paste any workflow YAML and PipelineGuard scores it 0–100, groups findings by
 severity with line references, and gives a copyable fix for every issue. The
