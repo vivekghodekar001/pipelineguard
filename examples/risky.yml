@@ -1,0 +1,21 @@
+# Example: a risky workflow (for PipelineGuard demo/testing only).
+on:
+  pull_request_target:
+  push:
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install tools
+        run: curl -fsSL https://example.com/install.sh | bash
+      - name: Debug token
+        run: echo "token is ${{ secrets.DEPLOY_TOKEN }}"
+      - name: Deploy to production
+        run: ./deploy.sh --prod
